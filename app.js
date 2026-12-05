@@ -27,7 +27,7 @@ en:{dir:"ltr",lang:"en",other:"عربي",otherLabel:"العربية",
  roomH:"👀 Who's in",roomOpen:"🙈 Scores stay hidden until kick-off.",roomMore:n=>`and ${n} more`,roomLocked:"👉 Everyone's picks are on Results.",notYet:"😴 Not in yet",ggShort:"GG",
  lastH:"🏁 Last round",lastNone:"Results appear here once a round is complete.",yourPick:"You",winner:(n,who,p)=>`Round ${n} went to ${who} with ${p}`,
  tableH:"📈 The table",fullTable:"Full table",noTable:"The table starts once the first round is complete.",
- after:n=>n===1?"After 1 round":`After ${n} rounds`,exactWon:(e,w)=>`${e} exact, ${w} ${w===1?"round":"rounds"} won`,
+ after:n=>n===1?"After 1 round":`After ${n} rounds`,inPlay:n=>`Round ${n} counting as matches finish`,exactWon:(e,w)=>`${e} exact, ${w} ${w===1?"round":"rounds"} won`,
  behind:(p,n)=>p===0?`🤝 Level with ${n}`:`🎯 ${p} behind ${n}`,leads:p=>p===0?"🤝 Level at the top":`📈 Leads by ${p}`,you:"you",lastRd:p=>`${p} last round`,
  rulesH:"📖 How it works",rules:["⚽ Six fixtures every round. Predict the full-time score of each.","🎯 An exact score is worth 5 points. The right result is worth 2.","⏱️ The Golden Goal is the minute of the first goal across all six. It settles ties.","🔒 Picks lock at the first kick-off. Then everyone's picks are revealed."],
  joinM:"Pick the name everyone will see on the table.",
@@ -432,8 +432,10 @@ function standRow(s,tb,mini){const above=tb.find(x=>x.rank===s.rank-1),below=tb.
     <span class="st-mid"><span class="st-name">${bn(s.uid)}${s.rank===1?`<span class="lead-ico" aria-hidden="true">${I.pennant}</span>`:""}${mv}</span>${mini?"":`<span class="st-sub">${esc(t.exactWon(s.ex,s.won))}</span>`}<span class="st-rival">${esc(rival)}</span></span>
     <span class="st-pts num">${s.pts}${s.last!=null&&!mini?`<small>${t.lastRd(s.last)}</small>`:""}</span></button></li>`}
 function tableView(){const tb=table();const n=roundList().filter(isSettled).length;
-  const head=`<header class="page-head"><h1 class="title">${t.tableH}</h1><p class="sub">${n?esc(t.after(n)):""}</p></header>`;
-  if(!n)return `<div class="wrap">${head}${empty(t.tableH,t.noTable)}</div>`;
+  /* matches count as they finish, so a round in play is already on the table */
+  const ip=roundList().find(r=>isLocked(r)&&!isSettled(r)&&r.fixtures.some(f=>Array.isArray(f.res)));
+  const head=`<header class="page-head"><h1 class="title">${t.tableH}</h1><p class="sub">${[n?esc(t.after(n)):"",ip?esc(t.inPlay(ip.n)):""].filter(Boolean).join(" · ")}</p></header>`;
+  if(!n&&!ip)return `<div class="wrap">${head}${empty(t.tableH,t.noTable)}</div>`;
   const pod=tb.slice(0,3);
   const podium=`<div class="podium">${[pod[1],pod[0],pod[2]].filter(Boolean).map(s=>`<button class="pod pod-${s.rank}" type="button" data-player="${esc(s.uid)}"><span class="avatar xl">${esc(initials(s.uid))}</span><span class="pod-name">${bn(s.uid)}</span><span class="pod-pts num">${s.pts}</span><span class="pod-step num">${s.rank}</span></button>`).join("")}</div>`;
   return `<div class="wrap narrow">${head}${podium}<div class="card pad"><ol class="standings" id="standings">${tb.map(s=>standRow(s,tb,false)).join("")}</ol></div>
