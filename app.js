@@ -179,12 +179,12 @@ function live(){const ch=sb.channel("subar"),on=(table,fn)=>ch.on("postgres_chan
   on("rounds",reload);on("league",reload);on("pick_status",whoSoon);ch.subscribe()}
 async function write(path,data,merge){
   const [c,id]=path.split("/");let ok;
-  if(c==="picks"){const r=data.rounds[S.draftRound];ok=await q(sb.from("picks").upsert({user_id:S.uid,round_id:S.draftRound,s:r.s,gg:r.gg}))}
+  if(c==="picks"){ok=await q(sb.from("picks").upsert({user_id:S.uid,round_id:id,s:data.s,gg:data.gg}).select("s,gg,at").single())}
   else if(c==="rounds"){const m={};for(const [k,v] of Object.entries(data))m[{firstGoal:"first_goal"}[k]||k]=v;
     if(m.fixtures&&m.fixtures.every(f=>Array.isArray(f.res)||f.void))m.settled_at=new Date().toISOString();
     ok=await q(merge?sb.from("rounds").update(m).eq("id",id):sb.from("rounds").insert({id,...m}))}
   else if(c==="meta"&&id==="league"){ok=await q(sb.from("league").update({current_round:data.currentRound}).eq("id",1))}
-  if(ok&&c!=="picks")reload();return !!ok}
+  if(ok&&c!=="picks")reload();return c==="picks"?ok:!!ok}
 
 
 /* ===================== the mark: the SUBAR 6 monogram ===================== */
@@ -474,14 +474,15 @@ let chain=Promise.resolve();
 function saveKeys(keys){const r=current();if(!r||!S.draft||!keys.length)return chain;if(isLocked(r)){toast(t.locked,true);render();return chain}
   const mr=$("#mrail");if(keys.includes("gg")&&mr?.dataset.user)commitRail(mr);
   keys.forEach(k=>{pending.add(k);failed.delete(k)});syncAll();
+  /* values are taken now, so a reload or session refresh while the save waits can't change or lose them */
+  const want=Object.fromEntries(keys.map(k=>[k,k==="gg"?S.draft.gg:S.draft.s[k]&&[...S.draft.s[k]]]));
   return chain=chain.then(async()=>{
     const prev=pickOf(S.uid,r.id)||{s:{},gg:null},s={...prev.s};let gg=prev.gg;
-    keys.forEach(k=>{if(k==="gg")gg=S.draft.gg;else if(fullPick(S.draft.s[k]))s[k]=[...S.draft.s[k]]});
-    const rounds={[r.id]:{s,gg,at:new Date().toISOString()}};
-    const ok=S.ready&&!isLocked(r)&&await write("picks/"+S.uid,{rounds});
-    keys.forEach(k=>{pending.delete(k);if(!ok)failed.add(k)});
-    if(ok){S.mine[r.id]=rounds[r.id];S.draftSrc=JSON.stringify({s,gg});S.savedAt=rounds[r.id].at;S.justSaved=true}
-    syncAll()})}
+    keys.forEach(k=>{if(k==="gg"){if(want.gg!=null)gg=want.gg}else if(fullPick(want[k]))s[k]=want[k]});
+    const row=!isLocked(r)&&await write("picks/"+r.id,{s,gg});
+    keys.forEach(k=>{pending.delete(k);if(!row)failed.add(k)});
+    if(row){S.mine[r.id]={s:row.s||s,gg:row.gg??gg,at:row.at};S.draftSrc=JSON.stringify({s:row.s||s,gg:row.gg??gg});S.savedAt=row.at;S.justSaved=true}
+  }).catch(()=>{keys.forEach(k=>{pending.delete(k);failed.add(k)})}).then(()=>{try{syncAll()}catch(_){}})}
 /* safety net: anything typed but not saved goes in when the app is closed or hidden */
 function flushSave(){const r=current();if(r&&!isLocked(r))saveKeys(unsaved(r))}
 
@@ -629,10 +630,10 @@ setInterval(()=>{const b=$("#bannerTxt");if(!b||RM.matches||document.hidden)retu
 (()=>{const h=location.hash.slice(1);if(h==="predict")S.page="home";else if([...PAGES,"admin"].includes(h))S.page=h;else if(h==="join")S.auth="up";else if(h==="signin")S.auth="in"})();
 render();
 (async()=>{
-  sb=supabase.createClient(cfg.url,cfg.key);
+  sb=supabase.createClient(cfg.url,cfg.key,{global:{fetch:(u,o={})=>fetch(u,{...o,keepalive:true})}});
   sb.auth.onAuthStateChange((ev,session)=>{
     if(ev==="PASSWORD_RECOVERY"){S.recovery=true;S.uid=session?.user?.id||null;S.ready=true;render();return}
-    const uid=session?.user?.id||null;if(uid===S.uid&&ev!=="SIGNED_IN"&&S.ready)return;
+    const uid=session?.user?.id||null;if(uid===S.uid&&S.ready)return;   /* fires on every return to the tab; the focus listener reloads */
     S.uid=uid;S.member=false;S.draft=null;S.draftRound=null;S.savedAt=null;pending.clear();failed.clear();S.mine={};S.lb=[];S.boards={};S.who=null;
     if(S.pendingJoin)return;
     setTimeout(loadAll,0)});
